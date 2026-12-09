@@ -88,23 +88,28 @@ final class UpdateManager: ObservableObject {
             
             let currentAppURL = Bundle.main.bundleURL
             
-            // Запускаем bash-скрипт, который дождется закрытия приложения, заменит .app и откроет заново
-            let script = """
-            sleep 1
-            rm -rf "\(currentAppURL.path)"
-            mv "\(newAppURL.path)" "\(currentAppURL.path)"
-            xattr -cr "\(currentAppURL.path)"
-            open "\(currentAppURL.path)"
-            """
-            
-            let shProcess = Process()
-            shProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
-            shProcess.arguments = ["-c", script]
-            try? shProcess.run()
-            
             DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
+                self.replaceAndRelaunch(newAppURL: newAppURL, currentAppURL: currentAppURL, tempDir: tempDir)
             }
         }.resume()
+    }
+    
+    private func replaceAndRelaunch(newAppURL: URL, currentAppURL: URL, tempDir: URL) {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = """
+        while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done
+        rm -rf "\(currentAppURL.path)"
+        mv "\(newAppURL.path)" "\(currentAppURL.path)"
+        xattr -cr "\(currentAppURL.path)"
+        rm -rf "\(tempDir.path)"
+        open "\(currentAppURL.path)"
+        """
+
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", script]
+        try? task.run()
+
+        NSApp.terminate(nil)
     }
 }
