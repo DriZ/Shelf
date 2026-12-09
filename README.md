@@ -1,0 +1,63 @@
+# Shelf
+
+A lightweight, native clipboard manager for macOS built with Swift and SwiftUI. Shelf runs quietly in your menu bar, keeps track of copied text, images, and files, and lets you paste items back into any active app via a quick floating pop-up.
+
+## Features
+
+- **Clipboard History:** Automatically saves copied text, images, and file URLs with configurable history size.
+- **Instant Floating Pop-up:** Open your clipboard history anywhere using a global shortcut (default: `⌃⌘V`) or from the menu bar icon.
+- **Hover Preview:** Hover over any item in the list to preview full text, image thumbnails, or file details before pasting.
+- **Pinned Items:** Pin frequently used snippets or images so they stay at the top and survive history cleanup.
+- **Custom Global Hotkey:** Record your own keyboard shortcut in Settings or reset back to default anytime.
+- **Content Filters:** Choose which content types (text, images, files) are saved to history.
+- **Multi-language Support:** Built-in localization for English, Russian, and Ukrainian (follows system language or can be switched manually).
+- **Auto-Updates:** Built-in GitHub Releases update checker with optional automatic checks.
+- **Universal Binary:** Native support for both Apple Silicon (`arm64`) and Intel (`x86_64`) Macs.
+
+## Requirements
+
+- macOS 13.0 (Ventura) or later
+
+## Installation
+
+1. Download the latest `Shelf.zip` from the [Releases](https://github.com/DriZ/Shelf/releases) page.
+2. Double-click `Shelf.zip` to extract `Shelf.app`.
+3. Move `Shelf.app` into your `/Applications` folder.
+
+### Opening the Unsigned App on macOS
+
+Because Shelf is distributed without a paid Apple Developer ID certificate, macOS Gatekeeper will block it on the first launch with a warning such as *"Shelf cannot be opened because Apple cannot check it for malicious software"* or *"Shelf is damaged and can't be opened"*.
+
+You can allow the app using either of the following methods:
+
+#### Method 1: Terminal (Recommended)
+Remove the quarantine attribute from the extracted app bundle:
+```bash
+xattr -cr /Applications/Shelf.app
+```
+After running this command, open Shelf normally from /Applications or Spotlight.
+
+#### Method 2: System Settings (macOS Sequoia / Sonoma)
+1. Try opening Shelf.app once and dismiss the warning dialog.
+2. Open System Settings -> Privacy & Security.
+3. Scroll down to the Security section where you will see a message about "Shelf" being blocked.
+4. Click Open Anyway and confirm with Touch ID or your Mac password.
+
+### Granting Accessibility Permission
+To paste selected items automatically into active applications, Shelf requires Accessibility permission:
+
+1. On first launch, click Open System Settings when prompted (or go to System Settings -> Privacy & Security -> Accessibility).
+2. Enable the toggle next to Shelf.
+> Note: If you update or replace Shelf.app manually with a new unsigned build and auto-pasting stops working, remove the old Shelf entry (-) from System Settings -> Privacy & Security -> Accessibility and re-add the updated app.
+
+## Building from Source
+1. Clone the repository:
+```bash
+git clone https://github.com/DriZ/Shelf.git
+cd Shelf
+```
+2. Open Shelf.xcodeproj in Xcode.
+3. Select the Shelf scheme and build (⌘B) or run (⌘R).
+
+## License
+MIT License. See LICENSE for details.
