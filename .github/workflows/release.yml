@@ -51,17 +51,16 @@ jobs:
 
       - name: Create ZIP archive
         run: |
-          cd "$PWD/build/export"
-          ditto -c -k --keepParent "${PROJECT_NAME}.app" "../../${PROJECT_NAME}.zip"
+          ditto -c -k --keepParent "$PWD/build/export/${PROJECT_NAME}.app" "$PWD/${PROJECT_NAME}.zip"
 
       - name: Verify Universal binary architectures
         run: |
-          lipo -archs "build/export/${PROJECT_NAME}.app/Contents/MacOS/${PROJECT_NAME}"
+          lipo -archs "$PWD/build/export/${PROJECT_NAME}.app/Contents/MacOS/${PROJECT_NAME}"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${PROJECT_NAME}.zip
+          files: ${{ env.PROJECT_NAME }}.zip
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
