@@ -1,0 +1,108 @@
+//
+//  SettingsView.swift
+//  Shelf
+//
+//  Created by driz on 09.12.2026.
+//
+
+import SwiftUI
+import ServiceManagement
+
+struct SettingsView: View {
+    @ObservedObject var manager = ClipboardManager.shared
+    @ObservedObject var lang = LanguageManager.shared
+    @ObservedObject var updater = UpdateManager.shared
+    
+    @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
+    
+    var body: some View {
+        Form {
+            Section {
+                // Язык
+                Picker(lang.localized("lang_title"), selection: $lang.selectedLanguage) {
+                    Text(lang.localized("lang_system")).tag(AppLanguage.system.rawValue)
+                    Text(lang.localized("lang_en")).tag(AppLanguage.en.rawValue)
+                    Text(lang.localized("lang_ru")).tag(AppLanguage.ru.rawValue)
+                    Text(lang.localized("lang_uk")).tag(AppLanguage.uk.rawValue)
+                }
+                
+                // Размер буфера
+                HStack {
+                    Text(lang.localized("history_size"))
+                    Spacer()
+                    TextField(value: $manager.maxHistorySize, format: .number) {
+                        EmptyView()
+                    }
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 64)
+                    .textFieldStyle(.roundedBorder)
+
+                    Stepper(value: $manager.maxHistorySize, in: 5...500, step: 5) {
+                        EmptyView()
+                    }
+                    .labelsHidden()
+                }
+                
+                // Настройки кейбинда
+                HStack {
+                    Text(lang.localized("shortcut_label"))
+                    Spacer()
+                    ShortcutRecorderView()
+                }
+                
+                // Запускать при старте
+                Toggle(lang.localized("launch_at_login"), isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { newValue in
+                        setLaunchAtLogin(enabled: newValue)
+                    }
+                
+                // Автообновление
+                Toggle(lang.localized("auto_update"), isOn: $updater.autoUpdateEnabled)
+                
+                HStack {
+                    Button(lang.localized("check_updates")) {
+                        updater.checkForUpdates(silent: false)
+                    }
+                    if !updater.statusMessage.isEmpty {
+                        Text(updater.statusMessage)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            
+            Section(header: Text(lang.localized("save_types"))) {
+                Toggle(lang.localized("type_text"), isOn: $manager.saveText)
+                Toggle(lang.localized("type_images"), isOn: $manager.saveImages)
+                Toggle(lang.localized("type_files"), isOn: $manager.saveFiles)
+            }
+            
+            Section {
+                Toggle(lang.localized("clear_on_quit"), isOn: $manager.clearOnQuit)
+                
+                Button(role: .destructive) {
+                    manager.clearHistory(keepPinned: false)
+                } label: {
+                    Text(lang.localized("clear_history"))
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440, height: 390)
+        .onAppear {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+    
+    func setLaunchAtLogin(enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+}

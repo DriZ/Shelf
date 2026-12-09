@@ -1,0 +1,67 @@
+name: Build and Release macOS App
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-universal:
+    runs-on: macos-15
+
+    env:
+      PROJECT_NAME: Shelf
+      SCHEME_NAME: Shelf
+      CONFIGURATION: Release
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Universal Binary (.app)
+        run: |
+          xcodebuild archive \
+            -project "${PROJECT_NAME}.xcodeproj" \
+            -scheme "${SCHEME_NAME}" \
+            -configuration "${CONFIGURATION}" \
+            -archivePath "$PWD/build/${PROJECT_NAME}.xcarchive" \
+            -destination "generic/platform=macOS" \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          mkdir -p "$PWD/build/export"
+          cp -R "$PWD/build/${PROJECT_NAME}.xcarchive/Products/Applications/${PROJECT_NAME}.app" "$PWD/build/export/${PROJECT_NAME}.app"
+
+          # Ad-hoc подпись для корректного запуска без Apple Developer сертификата
+          codesign --force --deep --sign - "$PWD/build/export/${PROJECT_NAME}.app"
+
+      - name: Create ZIP archive
+        run: |
+          cd "$PWD/build/export"
+          ditto -c -k --keepParent "${PROJECT_NAME}.app" "../../${PROJECT_NAME}.zip"
+
+      - name: Verify Universal binary architectures
+        run: |
+          lipo -archs "build/export/${PROJECT_NAME}.app/Contents/MacOS/${PROJECT_NAME}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${PROJECT_NAME}.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
