@@ -55,20 +55,6 @@ struct SettingsView: View {
                     .onChange(of: launchAtLogin) { newValue in
                         setLaunchAtLogin(enabled: newValue)
                     }
-                
-                // Автообновление
-                Toggle(lang.localized("auto_update"), isOn: $updater.autoUpdateEnabled)
-                
-                HStack {
-                    Button(lang.localized("check_updates")) {
-                        updater.checkForUpdates(silent: false)
-                    }
-                    if !updater.statusMessage.isEmpty {
-                        Text(updater.statusMessage)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
             }
             
             Section(header: Text(lang.localized("save_types"))) {
@@ -86,12 +72,53 @@ struct SettingsView: View {
                     Text(lang.localized("clear_history"))
                 }
             }
+            
+            Section(lang.localized("about_title")) {
+                HStack {
+                    Text(lang.localized("about_author"))
+                    Spacer()
+                    Text("DriZ")
+                        .foregroundColor(.secondary)
+                }
+
+                HStack {
+                    Text(lang.localized("about_version"))
+                    Spacer()
+                    Text(appVersionString)
+                        .foregroundColor(.secondary)
+                }
+
+                HStack {
+                    Text(lang.localized("app_site"))
+                    Spacer()
+                    Link("GitHub", destination: URL(string: "https://github.com/DriZ/Shelf")!)
+                }
+
+                Toggle(lang.localized("auto_update"), isOn: $updater.autoUpdateEnabled)
+
+                HStack {
+                    Button(lang.localized("check_updates")) {
+                        updater.checkForUpdates(silent: false)
+                    }
+                    if !updater.statusMessage.isEmpty {
+                        Text(updater.statusMessage)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 440, height: 390)
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
+    }
+    
+    private var appVersionString: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        return "v\(version) (\(build))"
     }
     
     func setLaunchAtLogin(enabled: Bool) {
