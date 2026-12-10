@@ -20,6 +20,7 @@ A lightweight, native clipboard manager for macOS built with Swift and SwiftUI. 
 ## Requirements
 
 - macOS 13.0 (Ventura) or later
+- **Architecture:** Universal (`arm64` and `x86_64`)
 
 ## Installation
 
