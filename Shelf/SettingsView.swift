@@ -14,6 +14,7 @@ struct SettingsView: View {
     @ObservedObject var updater = UpdateManager.shared
     
     @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
+    @AppStorage("syntaxHighlightingEnabled") private var syntaxHighlightingEnabled: Bool = true
     
     var body: some View {
         Form {
@@ -59,6 +60,7 @@ struct SettingsView: View {
             
             Section(header: Text(lang.localized("save_types"))) {
                 Toggle(lang.localized("type_text"), isOn: $manager.saveText)
+                Toggle(lang.localized("syntax_highlighting"), isOn: $syntaxHighlightingEnabled)
                 Toggle(lang.localized("type_images"), isOn: $manager.saveImages)
                 Toggle(lang.localized("type_files"), isOn: $manager.saveFiles)
             }

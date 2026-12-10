@@ -280,8 +280,31 @@
         }
       }
     },
+    "filter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск…"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пошук..."
+          }
+        }
+      }
+    },
     "GitHub" : {
-
+      "shouldTranslate" : false
     },
     "history_size" : {
       "extractionState" : "manual",
@@ -536,6 +559,23 @@
         }
       }
     },
+    "paste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставить"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вставити"
+          }
+        }
+      }
+    },
     "pin" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -670,6 +710,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сполучення клавіш"
+          }
+        }
+      }
+    },
+    "syntax_highlighting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code syntax highlighting"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подсветка синтаксиса кода"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підсвічування синтаксису коду"
           }
         }
       }

@@ -39,13 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         HotkeyAndPasteHelper.shared.registerGlobalHotkey()
         
-        // Проверка прав Accessibility (нужно для авто-вставки Cmd+V)
-        if !HotkeyAndPasteHelper.shared.checkAccessibility(prompt: false) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                self.promptAccessibility()
-            }
-        }
-        
         // Запрос на автозапуск при первом старте
         handleFirstLaunchPrompt()
         
@@ -155,20 +148,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if alert.runModal() == .alertFirstButtonReturn {
                 try? SMAppService.mainApp.register()
             }
-        }
-    }
-    
-    private func promptAccessibility() {
-        let lang = LanguageManager.shared
-        let alert = NSAlert()
-        alert.messageText = lang.localized("accessibility_title")
-        alert.informativeText = lang.localized("accessibility_msg")
-        alert.addButton(withTitle: lang.localized("open_settings"))
-        alert.addButton(withTitle: lang.localized("no"))
-        
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            _ = HotkeyAndPasteHelper.shared.checkAccessibility(prompt: true)
         }
     }
 }

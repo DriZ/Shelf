@@ -188,6 +188,7 @@ final class ClipboardManager: ObservableObject {
             items.removeAll()
         }
         saveHistory()
+        NotificationCenter.default.post(name: .clipboardHistoryDidClear, object: nil)
     }
     
     private func trimHistory() {
@@ -270,4 +271,8 @@ final class ClipboardManager: ObservableObject {
             items = decoded
         }
     }
+}
+
+extension Notification.Name {
+    static let clipboardHistoryDidClear = Notification.Name("clipboardHistoryDidClear")
 }

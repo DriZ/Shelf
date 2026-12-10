@@ -11,6 +11,145 @@ struct PopupView: View {
     @ObservedObject var manager = ClipboardManager.shared
     @ObservedObject var lang = LanguageManager.shared
     @State private var hoveredItem: ClipboardItem? = nil
+    @State private var previewItem: ClipboardItem? = nil
+    @State private var previewWorkItem: DispatchWorkItem?
+    @State private var keyMonitor: Any? = nil
+    @State private var searchQuery: String = ""
+    @FocusState private var isSearchFocused: Bool
+
+    private var filteredItems: [ClipboardItem] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return manager.items }
+        return manager.items.filter { item in
+            (item.plainText ?? "").localizedCaseInsensitiveContains(query)
+        }
+    }
+    
+    private func schedulePreviewUpdate(for item: ClipboardItem) {
+        previewWorkItem?.cancel()
+        let work = DispatchWorkItem {
+            previewItem = item
+        }
+        previewWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+    }
+    
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard !manager.items.isEmpty else { return event }
+            
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let hasCommand = flags.contains(.command)
+            let hasOtherModifier = flags.intersection([.control, .option]).isEmpty == false
+            let key = event.charactersIgnoringModifiers?.lowercased()
+
+            let isFindKey = (event.keyCode == 3) || (key == "f")
+            let isPinKey = (event.keyCode == 35) || (key == "p")
+
+            if hasCommand && !hasOtherModifier && isFindKey {
+                isSearchFocused = true
+                return nil
+            }
+
+            if hasCommand && !hasOtherModifier && isPinKey {
+                togglePinCurrentSelection()
+                return nil
+            }
+            
+            if !hasCommand && !hasOtherModifier {
+                switch event.keyCode {
+                case 44: // '/' -> фокус на поиске
+                    if !isSearchFocused {
+                        isSearchFocused = true
+                        return nil
+                    }
+                case 35: // 'p' -> закрепить / открепить, если не вводим текст в поиске
+                    if !isSearchFocused && searchQuery.isEmpty {
+                        togglePinCurrentSelection()
+                        return nil
+                    }
+                case 125: // Стрелка вниз
+                    moveSelection(by: 1)
+                    return nil
+                case 126: // Стрелка вверх
+                    moveSelection(by: -1)
+                    return nil
+                case 36, 76: // Return / Enter
+                    if let target = hoveredItem ?? filteredItems.first {
+                        PopupPanelController.shared.selectAndPaste(item: target)
+                    }
+                    return nil
+                case 51: // Backspace / Delete
+                    if !isSearchFocused && searchQuery.isEmpty {
+                        deleteCurrentSelection()
+                        return nil
+                    }
+                default:
+                    break
+                }
+            }
+            
+            return event
+        }
+    }
+    
+    private func deleteCurrentSelection() {
+        let items = filteredItems
+        guard !items.isEmpty else { return }
+        
+        let currentIndex = hoveredItem.flatMap { current in
+            items.firstIndex(where: { $0.id == current.id })
+        } ?? 0
+        
+        let target = items[currentIndex]
+        let nextCandidate: ClipboardItem? = {
+            let remaining = items.filter { $0.id != target.id }
+            guard !remaining.isEmpty else { return nil }
+            let clampedIndex = min(currentIndex, remaining.count - 1)
+            return remaining[clampedIndex]
+        }()
+        
+        manager.deleteItem(item: target)
+        hoveredItem = nextCandidate
+        if let nextCandidate {
+            schedulePreviewUpdate(for: nextCandidate)
+        } else {
+            previewItem = nil
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    private func moveSelection(by delta: Int) {
+        let items = filteredItems
+        guard !items.isEmpty else { return }
+        
+        let currentIndex = hoveredItem.flatMap { current in
+            items.firstIndex(where: { $0.id == current.id })
+        } ?? 0
+        
+        let nextIndex = max(0, min(items.count - 1, currentIndex + delta))
+        let nextItem = items[nextIndex]
+        
+        if hoveredItem?.id != nextItem.id {
+            hoveredItem = nextItem
+            schedulePreviewUpdate(for: nextItem)
+        }
+    }
+    
+    private func togglePinCurrentSelection() {
+        let items = filteredItems
+        guard !items.isEmpty else { return }
+        
+        let target = hoveredItem ?? items.first!
+        manager.togglePin(item: target)
+    }
     
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -22,34 +161,80 @@ struct PopupView: View {
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(Array(manager.items.enumerated()), id: \.element.id) { index, item in
-                                ClipboardRowView(
-                                    item: item,
-                                    index: index,
-                                    isHovered: hoveredItem?.id == item.id,
-                                    onSelect: {
-                                        PopupPanelController.shared.selectAndPaste(item: item)
-                                    },
-                                    onPin: {
-                                        manager.togglePin(item: item)
-                                    },
-                                    onDelete: {
-                                        if hoveredItem?.id == item.id {
-                                            hoveredItem = nil
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(.secondary)
+                            .font(.system(size: 12))
+                        TextField(lang.localized("filter") + " (⌘+F)", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                            .focused($isSearchFocused)
+                        if !searchQuery.isEmpty {
+                            Button {
+                                searchQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                                    .font(.system(size: 12))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.06))
+                    .cornerRadius(6)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+                    .onChange(of: searchQuery) { _ in
+                        let next = filteredItems.first
+                        hoveredItem = next
+                        if let next {
+                            schedulePreviewUpdate(for: next)
+                        } else {
+                            previewItem = nil
+                        }
+                    }
+                    
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
+                                    ClipboardRowView(
+                                        item: item,
+                                        index: index,
+                                        isHovered: hoveredItem?.id == item.id,
+                                        onSelect: {
+                                            PopupPanelController.shared.selectAndPaste(item: item)
+                                        },
+                                        onPin: {
+                                            manager.togglePin(item: item)
+                                        },
+                                        onDelete: {
+                                            if hoveredItem?.id == item.id {
+                                                hoveredItem = nil
+                                            }
+                                            manager.deleteItem(item: item)
                                         }
-                                        manager.deleteItem(item: item)
-                                    }
-                                )
-                                .onHover { hovering in
-                                    if hovering {
-                                        hoveredItem = item
+                                    )
+                                    .id(item.id)
+                                    .onHover { hovering in
+                                        if hovering, hoveredItem?.id != item.id {
+                                            hoveredItem = item
+                                            schedulePreviewUpdate(for: item)
+                                        }
                                     }
                                 }
                             }
+                            .padding(6)
                         }
-                        .padding(6)
+                        .onChange(of: hoveredItem?.id) { newID in
+                            if let newID {
+                                withAnimation(.easeOut(duration: 0.08)) {
+                                    proxy.scrollTo(newID, anchor: .center)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -60,20 +245,19 @@ struct PopupView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.primary.opacity(0.15), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.25), radius: 12, x: 0, y: 6)
             
             // Правая панель: предпросмотр при наведении
-            if let item = hoveredItem {
-                PreviewCardView(item: item)
-                    .frame(width: 290, height: 320)
-                    .background(.ultraThickMaterial)
+            if let activePreview = previewItem ?? hoveredItem ?? manager.items.first {
+                PreviewCardView(item: activePreview)
+                    .id(activePreview.id)
+                    .frame(width: 340, height: 420)
+                    .background(.regularMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .opacity(hoveredItem == nil ? 0 : 1)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(Color.primary.opacity(0.15), lineWidth: 1)
                     )
-                    .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
-                    .transition(.opacity.animation(.easeInOut(duration: 0.12)))
             }
             
             Spacer(minLength: 0)
@@ -81,6 +265,16 @@ struct PopupView: View {
         .frame(width: 640, height: 420, alignment: .leading)
         .onAppear {
             hoveredItem = manager.items.first
+            previewItem = manager.items.first
+            installKeyMonitor()
+        }
+        .onDisappear {
+            removeKeyMonitor()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardHistoryDidClear)) { _ in
+            if hoveredItem != nil {
+                hoveredItem = nil
+            }
         }
     }
 }
@@ -114,12 +308,12 @@ struct ClipboardRowView: View {
                 .foregroundColor(item.isPinned ? .orange : .secondary)
                 .frame(width: 14)
             
-            // Строго 1 строка высоты
             Text(item.singleLineTitle)
                 .font(.system(size: 12.5))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .help(LanguageManager.shared.localized("paste") + " (↩)")
             
             if isHovered || item.isPinned {
                 Button(action: onPin) {
@@ -128,6 +322,7 @@ struct ClipboardRowView: View {
                         .foregroundColor(item.isPinned ? .orange : .secondary)
                 }
                 .buttonStyle(.plain)
+                .help(LanguageManager.shared.localized("pin") + " (⌘+P)")
             }
             
             if isHovered {
@@ -137,6 +332,7 @@ struct ClipboardRowView: View {
                         .foregroundColor(.red.opacity(0.8))
                 }
                 .buttonStyle(.plain)
+                .help(LanguageManager.shared.localized("delete") + " (⌫)")
             }
             
             if let shortcut = shortcutLabel {
@@ -160,6 +356,42 @@ struct ClipboardRowView: View {
     }
 }
 
+struct TextPreviewBody: View {
+    let item: ClipboardItem
+    @AppStorage("syntaxHighlightingEnabled") private var syntaxHighlightingEnabled: Bool = true
+    @State private var highlightedText: AttributedString? = nil
+    
+    var body: some View {
+        let raw = item.plainText ?? ""
+        let snippet = raw.count > 4000 ? String(raw.prefix(4000)) : raw
+        
+        ScrollView {
+            if syntaxHighlightingEnabled, let highlightedText {
+                Text(highlightedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(snippet)
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .task(id: "\(item.id.uuidString)_\(syntaxHighlightingEnabled)") {
+            guard syntaxHighlightingEnabled else {
+                highlightedText = nil
+                return
+            }
+            let targetID = item.id
+            let textToHighlight = raw
+            SyntaxHighlighter.shared.highlightAsync(id: targetID, rawText: textToHighlight) { attr in
+                DispatchQueue.main.async {
+                    guard self.item.id == targetID, self.syntaxHighlightingEnabled else { return }
+                    self.highlightedText = attr
+                }
+            }
+        }
+    }
+}
+
 struct PreviewCardView: View {
     let item: ClipboardItem
     
@@ -167,16 +399,7 @@ struct PreviewCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             switch item.type {
             case .text:
-                ScrollView {
-                    if let attr = ClipboardManager.shared.loadAttributedText(for: item) {
-                        Text(AttributedString(attr))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text(item.plainText ?? "")
-                            .font(.system(size: 12))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                TextPreviewBody(item: item)
                 
             case .image:
                 if let nsImage = ClipboardManager.shared.loadImage(for: item) {

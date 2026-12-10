@@ -94,7 +94,7 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
         previousApp?.activate(options: [.activateIgnoringOtherApps])
         
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            HotkeyAndPasteHelper.shared.simulatePaste()
+            HotkeyAndPasteHelper.shared.pasteSelectedItem()
         }
     }
     

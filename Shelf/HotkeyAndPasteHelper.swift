@@ -21,15 +21,45 @@ final class HotkeyAndPasteHelper {
         HotkeyManager.shared.registerHotkey()
     }
     
-    // Проверка и запрос прав Accessibility
+    // Проверка и при необходимости системный запрос прав Accessibility
     func checkAccessibility(prompt: Bool = false) -> Bool {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
+
+    // Вызов вставки: запрашивает права только если их нет в момент вставки
+    func pasteSelectedItem() {
+        guard checkAccessibility(prompt: false) else {
+            promptAccessibilityIfNeeded()
+            return
+        }
+        simulatePaste()
+    }
+
+    private func promptAccessibilityIfNeeded() {
+        DispatchQueue.main.async {
+            let lang = LanguageManager.shared
+            let alert = NSAlert()
+            alert.messageText = lang.localized("accessibility_title")
+            alert.informativeText = lang.localized("accessibility_msg")
+            alert.addButton(withTitle: lang.localized("open_settings"))
+            alert.addButton(withTitle: lang.localized("no"))
+
+            NSApp.activate(ignoringOtherApps: true)
+            let response = alert.runModal()
+
+            if response == .alertFirstButtonReturn {
+                _ = self.checkAccessibility(prompt: true)
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
     
     // Получение координат текстового курсора (или курсора мыши как fallback)
     func getCursorLocation() -> NSPoint {
-        if AXIsProcessTrusted() {
+        if checkAccessibility(prompt: false) {
             let systemWide = AXUIElementCreateSystemWide()
             var focusedElement: CFTypeRef?
             if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedElement) == .success,
@@ -45,7 +75,6 @@ final class HotkeyAndPasteHelper {
                         
                         var rect = CGRect.zero
                         if AXValueGetValue(bVal as! AXValue, .cgRect, &rect), rect != .zero {
-                            // Конвертируем координаты из AX (сверху-слева) в Cocoa (снизу-слева)
                             if let primaryScreen = NSScreen.screens.first {
                                 let screenHeight = primaryScreen.frame.height
                                 let cocoaY = screenHeight - rect.maxY
