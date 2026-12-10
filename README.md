@@ -6,7 +6,10 @@ A lightweight, native clipboard manager for macOS built with Swift and SwiftUI. 
 
 - **Clipboard History:** Automatically saves copied text, images, and file URLs with configurable history size.
 - **Instant Floating Pop-up:** Open your clipboard history anywhere using a global shortcut (default: `⌃⌘V`) or from the menu bar icon.
-- **Hover Preview:** Hover over any item in the list to preview full text, image thumbnails, or file details before pasting.
+- **Live Filter & Search:** Filter clipboard items on the fly and focus the search bar with `⌘F` or `/`.
+- **Keyboard-First Navigation:** Move through items with `↑` / `↓`, paste with `Enter`, close the pop-up with `Esc`, delete items with `Backspace`, pin with `⌘P` / `P`, or paste directly by number (`⌘1`–`⌘0`).
+- **Hover Preview & Syntax Highlighting:** Preview full text, image thumbnails, or file details on hover, with cached asynchronous syntax highlighting (Swift, Markdown, JSON, Shell, SQL) and a toggle in Settings.
+- **Shortcut Hints:** Hover tooltips on pop-up actions showing keyboard shortcuts (`↩`, `⌘+P`, `⌫`).
 - **Pinned Items:** Pin frequently used snippets or images so they stay at the top and survive history cleanup.
 - **Custom Global Hotkey:** Record your own keyboard shortcut in Settings or reset back to default anytime.
 - **Content Filters:** Choose which content types (text, images, files) are saved to history.
