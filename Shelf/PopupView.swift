@@ -15,6 +15,8 @@ struct PopupView: View {
     @State private var previewWorkItem: DispatchWorkItem?
     @State private var keyMonitor: Any? = nil
     @State private var searchQuery: String = ""
+    @State private var isKeyboardNavigating: Bool = false
+    @State private var keyboardNavLockUntil: Date = .distantPast
     @FocusState private var isSearchFocused: Bool
 
     private var filteredItems: [ClipboardItem] {
@@ -136,6 +138,8 @@ struct PopupView: View {
         
         let nextIndex = max(0, min(items.count - 1, currentIndex + delta))
         let nextItem = items[nextIndex]
+        isKeyboardNavigating = true
+        keyboardNavLockUntil = Date().addingTimeInterval(0.3)
         
         if hoveredItem?.id != nextItem.id {
             hoveredItem = nextItem
@@ -196,46 +200,28 @@ struct PopupView: View {
                         }
                     }
                     
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 2) {
-                                ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
-                                    ClipboardRowView(
-                                        item: item,
-                                        index: index,
-                                        isHovered: hoveredItem?.id == item.id,
-                                        onSelect: {
-                                            PopupPanelController.shared.selectAndPaste(item: item)
-                                        },
-                                        onPin: {
-                                            manager.togglePin(item: item)
-                                        },
-                                        onDelete: {
-                                            if hoveredItem?.id == item.id {
-                                                hoveredItem = nil
-                                            }
-                                            manager.deleteItem(item: item)
-                                        }
-                                    )
-                                    .id(item.id)
-                                    .onHover { hovering in
-                                        if hovering, hoveredItem?.id != item.id {
-                                            hoveredItem = item
-                                            schedulePreviewUpdate(for: item)
-                                        }
-                                    }
-                                }
+                    ClipboardListScrollView(
+                        items: filteredItems,
+                        hoveredItem: $hoveredItem,
+                        isKeyboardNavigating: $isKeyboardNavigating,
+                        keyboardNavLockUntil: $keyboardNavLockUntil,
+                        onHoverItem: { item in
+                            isKeyboardNavigating = false
+                            if hoveredItem?.id != item.id {
+                                hoveredItem = item
+                                schedulePreviewUpdate(for: item)
                             }
-                            .padding(6)
+                        },
+                        onSelectItem: { item in
+                            PopupPanelController.shared.selectAndPaste(item: item)
+                        },
+                        onPinItem: { item in
+                            manager.togglePin(item: item)
+                        },
+                        onDeleteItem: { item in
+                            manager.deleteItem(item: item)
                         }
-                        .onChange(of: hoveredItem?.id) { newID in
-                            if let newID {
-                                withAnimation(.easeOut(duration: 0.08)) {
-                                    proxy.scrollTo(newID, anchor: .center)
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
             }
             .frame(width: 340, height: 420)
@@ -259,10 +245,8 @@ struct PopupView: View {
                             .stroke(Color.primary.opacity(0.15), lineWidth: 1)
                     )
             }
-            
-            Spacer(minLength: 0)
         }
-        .frame(width: 640, height: 420, alignment: .leading)
+        .frame(width: 688, height: 420, alignment: .leading)
         .onAppear {
             hoveredItem = manager.items.first
             previewItem = manager.items.first
@@ -356,6 +340,150 @@ struct ClipboardRowView: View {
     }
 }
 
+private struct ClipboardListScrollView: View {
+    let items: [ClipboardItem]
+    @Binding var hoveredItem: ClipboardItem?
+    @Binding var isKeyboardNavigating: Bool
+    @Binding var keyboardNavLockUntil: Date
+    let onHoverItem: (ClipboardItem) -> Void
+    let onSelectItem: (ClipboardItem) -> Void
+    let onPinItem: (ClipboardItem) -> Void
+    let onDeleteItem: (ClipboardItem) -> Void
+
+    @State private var edgeScrollDirection: Int = 0
+    @State private var edgeScrollTimer: Timer?
+    @State private var listViewportHeight: CGFloat = 0
+
+    private let edgeThreshold: CGFloat = 28
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                itemsList
+            }
+            .background(viewportHeightReader)
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                keyboardNavLockUntil = .distantPast
+                handleHoverPhase(phase, proxy: proxy)
+            }
+            .onChange(of: hoveredItem?.id) { newID in
+                guard isKeyboardNavigating, let newID else { return }
+                withAnimation(.easeOut(duration: 0.08)) {
+                    proxy.scrollTo(newID, anchor: .center)
+                }
+            }
+            .onDisappear {
+                stopEdgeScroll()
+            }
+        }
+    }
+
+    private var itemsList: some View {
+        LazyVStack(spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                rowView(for: item, at: index)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+    }
+
+    private func rowView(for item: ClipboardItem, at index: Int) -> some View {
+        ClipboardRowView(
+            item: item,
+            index: index,
+            isHovered: hoveredItem?.id == item.id,
+            onSelect: { onSelectItem(item) },
+            onPin: { onPinItem(item) },
+            onDelete: { onDeleteItem(item) }
+        )
+        .id(item.id)
+        .onHover { hovering in
+            guard hovering, Date() >= keyboardNavLockUntil else { return }
+            onHoverItem(item)
+        }
+    }
+
+    private var viewportHeightReader: some View {
+        GeometryReader { geo in
+            Color.clear
+                .onAppear {
+                    listViewportHeight = geo.size.height
+                }
+                .onChange(of: geo.size.height) { newHeight in
+                    listViewportHeight = newHeight
+                }
+        }
+    }
+
+    private func handleHoverPhase(_ phase: HoverPhase, proxy: ScrollViewProxy) {
+        switch phase {
+        case .active(let location):
+            guard listViewportHeight > 0 else { return }
+            if location.y <= edgeThreshold {
+                startEdgeScroll(direction: -1, proxy: proxy)
+            } else if location.y >= listViewportHeight - edgeThreshold {
+                startEdgeScroll(direction: 1, proxy: proxy)
+            } else {
+                stopEdgeScroll()
+            }
+        case .ended:
+            stopEdgeScroll()
+        }
+    }
+
+    private func startEdgeScroll(direction: Int, proxy: ScrollViewProxy) {
+        guard direction != 0 else {
+            stopEdgeScroll()
+            return
+        }
+        guard edgeScrollDirection != direction || edgeScrollTimer == nil else { return }
+
+        stopEdgeScroll()
+        edgeScrollDirection = direction
+
+        let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
+            Task { @MainActor in
+                stepEdgeScroll(direction: direction, proxy: proxy)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        edgeScrollTimer = timer
+    }
+
+    private func stopEdgeScroll() {
+        edgeScrollTimer?.invalidate()
+        edgeScrollTimer = nil
+        edgeScrollDirection = 0
+    }
+
+    private func stepEdgeScroll(direction: Int, proxy: ScrollViewProxy) {
+        guard !items.isEmpty else {
+            stopEdgeScroll()
+            return
+        }
+
+        let anchorItem = hoveredItem ?? items.first!
+        guard let currentIndex = items.firstIndex(where: { $0.id == anchorItem.id }) else { return }
+
+        let nextIndex = currentIndex + direction
+        guard items.indices.contains(nextIndex) else {
+            stopEdgeScroll()
+            return
+        }
+
+        let nextItem = items[nextIndex]
+        isKeyboardNavigating = false
+        hoveredItem = nextItem
+        onHoverItem(nextItem)
+
+        let anchor: UnitPoint = direction > 0 ? .bottom : .top
+        withAnimation(.linear(duration: 0.05)) {
+            proxy.scrollTo(nextItem.id, anchor: anchor)
+        }
+    }
+}
+
 struct TextPreviewBody: View {
     let item: ClipboardItem
     @AppStorage("syntaxHighlightingEnabled") private var syntaxHighlightingEnabled: Bool = true
@@ -365,15 +493,18 @@ struct TextPreviewBody: View {
         let raw = item.plainText ?? ""
         let snippet = raw.count > 4000 ? String(raw.prefix(4000)) : raw
         
-        ScrollView {
-            if syntaxHighlightingEnabled, let highlightedText {
-                Text(highlightedText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(snippet)
-                    .font(.system(size: 12, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView(.vertical, showsIndicators: true) {
+            Group {
+                if syntaxHighlightingEnabled, let highlightedText {
+                    Text(highlightedText)
+                } else {
+                    Text(snippet)
+                        .font(.system(size: 12, design: .monospaced))
+                }
             }
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: "\(item.id.uuidString)_\(syntaxHighlightingEnabled)") {
             guard syntaxHighlightingEnabled else {

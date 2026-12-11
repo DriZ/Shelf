@@ -34,7 +34,6 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
     }
     
     func showPopup() {
-        // Запоминаем активное приложение, в которое будем вставлять
         previousApp = NSWorkspace.shared.frontmostApplication
         
         if panel == nil {
@@ -44,14 +43,12 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
         
         let cursorPoint = HotkeyAndPasteHelper.shared.getCursorLocation()
         
-        // Размер окна: 340 ширина списка + 300 ширина бокового превью = 640, высота 420
         let panelWidth: CGFloat = 640
         let panelHeight: CGFloat = 420
         
         var originX = cursorPoint.x
         var originY = cursorPoint.y - panelHeight - 8
         
-        // Корректируем, чтобы окно не вылезало за пределы экрана
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(cursorPoint) }) ?? NSScreen.main {
             let frame = screen.visibleFrame
             if originX + panelWidth > frame.maxX {
@@ -61,7 +58,6 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
                 originX = frame.minX + 10
             }
             if originY < frame.minY {
-                // Если снизу нет места, показываем над курсором
                 originY = cursorPoint.y + 24
             }
         }
@@ -69,7 +65,6 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(x: originX, y: originY, width: panelWidth, height: panelHeight), display: true)
         panel.makeKeyAndOrderFront(nil)
         
-        // Перехват клавиш Cmd+1...0 и Esc пока открыт попап
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if self?.handleKeyEvent(event) == true {
                 return nil
@@ -105,7 +100,6 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
             return true
         }
         
-        // Cmd + 1 ... 0
         if event.modifierFlags.contains(.command), let chars = event.charactersIgnoringModifiers {
             let map: [String: Int] = [
                 "1": 0, "2": 1, "3": 2, "4": 3, "5": 4,
