@@ -20,21 +20,40 @@ final class PopupPanelController: NSObject, NSWindowDelegate {
     private var panel: KeyablePanel?
     private var previousApp: NSRunningApplication?
     private var eventMonitor: Any?
+    private var currentTab: ShelfTab = .clipboard
     
     private override init() {
         super.init()
     }
     
-    func togglePopup() {
-        if let panel = panel, panel.isVisible {
+    func togglePopup(tab targetTab: ShelfTab) {
+        if let panel, panel.isVisible, currentTab == targetTab {
             hidePopup()
+            return
+        }
+
+        currentTab = targetTab
+
+        if let panel, panel.isVisible {
+            NotificationCenter.default.post(
+                name: .popupDidOpen,
+                object: nil,
+                userInfo: ["tab": targetTab]
+            )
+            panel.makeKeyAndOrderFront(nil)
         } else {
-            showPopup()
+            showPopup(initialTab: targetTab)
         }
     }
     
-    func showPopup() {
+    func showPopup(initialTab: ShelfTab = .clipboard) {
+        currentTab = initialTab
         previousApp = NSWorkspace.shared.frontmostApplication
+        NotificationCenter.default.post(
+            name: .popupDidOpen,
+            object: nil,
+            userInfo: ["tab": initialTab]
+        )
         
         if panel == nil {
             createPanel()

@@ -7,15 +7,22 @@
 
 import SwiftUI
 import Combine
-import ServiceManagement
 
 struct ShortcutRecorderView: View {
+    let target: HotkeyTarget
+
     @ObservedObject var hotkeyManager = HotkeyManager.shared
     @ObservedObject var lang = LanguageManager.shared
     @State private var isRecording = false
     @State private var monitor: Any?
-    
+
+    init(target: HotkeyTarget = .clipboard) {
+        self.target = target
+    }
+
     var body: some View {
+        let currentShortcut = hotkeyManager.shortcut(for: target)
+
         HStack(spacing: 8) {
             Button {
                 if isRecording {
@@ -24,7 +31,7 @@ struct ShortcutRecorderView: View {
                     startRecording()
                 }
             } label: {
-                Text(isRecording ? "..." : hotkeyManager.shortcut.displayString)
+                Text(isRecording ? "..." : currentShortcut.displayString)
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .frame(minWidth: 76)
                     .padding(.vertical, 3)
@@ -32,42 +39,40 @@ struct ShortcutRecorderView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(isRecording ? .orange : .accentColor)
-            
+
             Button(lang.localized("reset_shortcut")) {
                 stopRecording()
-                hotkeyManager.resetToDefault()
+                hotkeyManager.resetToDefault(for: target)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .disabled(hotkeyManager.isDefault && !isRecording)
+            .disabled(hotkeyManager.isDefault(for: target) && !isRecording)
         }
         .onDisappear {
             stopRecording()
         }
     }
-    
+
     private func startRecording() {
         stopRecording()
         isRecording = true
-        
+
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Esc отменяет запись
             if event.keyCode == 53 {
                 stopRecording()
                 return nil
             }
-            
+
             let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            // Требуем хотя бы один модификатор
             guard !mods.isEmpty else {
                 return nil
             }
-            
-            HotkeyManager.shared.updateShortcut(keyCode: event.keyCode, cocoaFlags: mods)
+
+            HotkeyManager.shared.updateShortcut(for: target, keyCode: event.keyCode, cocoaFlags: mods)
             stopRecording()
             return nil
         }
     }
-    
+
     private func stopRecording() {
         isRecording = false
         if let currentMonitor = monitor {

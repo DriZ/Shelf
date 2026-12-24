@@ -271,8 +271,39 @@ final class ClipboardManager: ObservableObject {
             items = decoded
         }
     }
+    
+    func copyToPasteboardAndPromote(item: ClipboardItem) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+
+        switch item.type {
+        case .text:
+            pasteboard.setString(item.plainText ?? "", forType: .string)
+        case .image:
+            if let image = loadImage(for: item) {
+                pasteboard.writeObjects([image])
+            }
+        case .file:
+            let urls = (item.filePaths ?? []).map { URL(fileURLWithPath: $0) }
+            pasteboard.writeObjects(urls as [NSURL])
+        }
+
+        lastChangeCount = pasteboard.changeCount
+
+        items.removeAll { $0.id == item.id }
+        if item.isPinned {
+            items.insert(item, at: 0)
+        } else {
+            let firstUnpinnedIndex = items.firstIndex(where: { !$0.isPinned }) ?? items.endIndex
+            items.insert(item, at: firstUnpinnedIndex)
+        }
+    }
 }
 
 extension Notification.Name {
     static let clipboardHistoryDidClear = Notification.Name("clipboardHistoryDidClear")
+}
+
+extension Notification.Name {
+    static let popupDidOpen = Notification.Name("shelf.popupDidOpen")
 }

@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Регистрация глобального хоткея Cmd+Ctrl+V
         HotkeyAndPasteHelper.shared.onHotkeyPressed = {
             DispatchQueue.main.async {
-                PopupPanelController.shared.togglePopup()
+                PopupPanelController.shared.togglePopup(tab: .clipboard)
             }
         }
         HotkeyAndPasteHelper.shared.registerGlobalHotkey()

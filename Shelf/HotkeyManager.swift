@@ -10,18 +10,48 @@ import AppKit
 import Carbon
 import Combine
 
+enum HotkeyTarget: String, CaseIterable {
+    case clipboard
+    case colorPicker
+
+    var hotKeyID: UInt32 {
+        switch self {
+        case .clipboard: return 1
+        case .colorPicker: return 2
+        }
+    }
+
+    var defaultShortcut: HotkeyShortcut {
+        switch self {
+        case .clipboard:
+            // Ctrl + Cmd + V
+            return HotkeyShortcut(
+                keyCode: UInt32(kVK_ANSI_V),
+                carbonModifiers: UInt32(cmdKey | controlKey),
+                cocoaModifiers: [.command, .control]
+            )
+        case .colorPicker:
+            // Ctrl + Cmd + C
+            return HotkeyShortcut(
+                keyCode: UInt32(kVK_ANSI_C),
+                carbonModifiers: UInt32(cmdKey | controlKey),
+                cocoaModifiers: [.command, .control]
+            )
+        }
+    }
+
+    var hasCustomKey: String { "hasCustomHotkey_\(rawValue)" }
+    var keyCodeKey: String { "customHotkeyKeyCode_\(rawValue)" }
+    var modifiersKey: String { "customHotkeyModifiers_\(rawValue)" }
+}
+
 struct HotkeyShortcut: Equatable {
     let keyCode: UInt32
     let carbonModifiers: UInt32
     let cocoaModifiers: NSEvent.ModifierFlags
-    
-    // Дефолт: Ctrl + Cmd + V (kVK_ANSI_V = 0x09)
-    static let `default` = HotkeyShortcut(
-        keyCode: UInt32(kVK_ANSI_V),
-        carbonModifiers: UInt32(cmdKey | controlKey),
-        cocoaModifiers: [.command, .control]
-    )
-    
+
+    static let `default` = HotkeyTarget.clipboard.defaultShortcut
+
     var displayString: String {
         var parts: [String] = []
         if cocoaModifiers.contains(.control) { parts.append("⌃") }
@@ -31,7 +61,7 @@ struct HotkeyShortcut: Equatable {
         parts.append(keyName(for: keyCode))
         return parts.joined()
     }
-    
+
     private func keyName(for code: UInt32) -> String {
         switch Int(code) {
         case kVK_ANSI_A: return "A"
@@ -80,105 +110,157 @@ struct HotkeyShortcut: Equatable {
 
 final class HotkeyManager: ObservableObject {
     static let shared = HotkeyManager()
-    
-    private let keyCodeStorageKey = "customHotkeyKeyCode"
-    private let modifiersStorageKey = "customHotkeyModifiers"
-    private let hasCustomStorageKey = "hasCustomHotkey"
-    
+
     @Published var shortcut: HotkeyShortcut
-    
-    private var hotKeyRef: EventHotKeyRef?
+    @Published var colorPickerShortcut: HotkeyShortcut
+
+    var onColorPickerHotkeyPressed: (() -> Void)?
+
+    private var hotKeyRefs: [HotkeyTarget: EventHotKeyRef] = [:]
     private var eventHandlerInstalled = false
-    
-    var isDefault: Bool {
-        shortcut == .default
+    private let signature: OSType = 0x434C5042 // 'CLPB'
+
+    var isDefault: Bool { isDefault(for: .clipboard) }
+
+    func isDefault(for target: HotkeyTarget) -> Bool {
+        shortcut(for: target) == target.defaultShortcut
     }
-    
+
+    func shortcut(for target: HotkeyTarget) -> HotkeyShortcut {
+        switch target {
+        case .clipboard: return shortcut
+        case .colorPicker: return colorPickerShortcut
+        }
+    }
+
     private init() {
+        self.shortcut = Self.loadShortcut(for: .clipboard)
+        self.colorPickerShortcut = Self.loadShortcut(for: .colorPicker)
+    }
+
+    private static func loadShortcut(for target: HotkeyTarget) -> HotkeyShortcut {
         let defaults = UserDefaults.standard
-        if defaults.bool(forKey: hasCustomStorageKey) {
-            let savedCode = UInt32(defaults.integer(forKey: keyCodeStorageKey))
-            let savedMods = UInt32(defaults.integer(forKey: modifiersStorageKey))
-            let cocoaMods = Self.cocoaModifiers(fromCarbon: savedMods)
-            self.shortcut = HotkeyShortcut(
+        if defaults.bool(forKey: target.hasCustomKey) {
+            let savedCode = UInt32(defaults.integer(forKey: target.keyCodeKey))
+            let savedMods = UInt32(defaults.integer(forKey: target.modifiersKey))
+            return HotkeyShortcut(
                 keyCode: savedCode,
                 carbonModifiers: savedMods,
-                cocoaModifiers: cocoaMods
+                cocoaModifiers: cocoaModifiers(fromCarbon: savedMods)
             )
-        } else {
-            self.shortcut = .default
         }
+        return target.defaultShortcut
     }
-    
+
     func registerHotkey() {
         installHandlerIfNeeded()
-        
-        if let existing = hotKeyRef {
-            UnregisterEventHotKey(existing)
-            hotKeyRef = nil
+        for target in HotkeyTarget.allCases {
+            register(target: target)
         }
-        
+        NotificationCenter.default.post(name: .hotkeyDidChange, object: nil)
+    }
+
+    private func register(target: HotkeyTarget) {
+        if let existing = hotKeyRefs[target] {
+            UnregisterEventHotKey(existing)
+            hotKeyRefs.removeValue(forKey: target)
+        }
+
+        let current = shortcut(for: target)
         var hotKeyID = EventHotKeyID()
-        hotKeyID.signature = OSType(0x434C5042) // 'CLPB'
-        hotKeyID.id = 1
-        
-        RegisterEventHotKey(
-            shortcut.keyCode,
-            shortcut.carbonModifiers,
+        hotKeyID.signature = signature
+        hotKeyID.id = target.hotKeyID
+
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            current.keyCode,
+            current.carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
+            &ref
         )
-        
-        NotificationCenter.default.post(name: .hotkeyDidChange, object: nil)
+        if status == noErr, let ref {
+            hotKeyRefs[target] = ref
+        }
     }
-    
-    func updateShortcut(keyCode: UInt16, cocoaFlags: NSEvent.ModifierFlags) {
+
+    func updateShortcut(for target: HotkeyTarget = .clipboard, keyCode: UInt16, cocoaFlags: NSEvent.ModifierFlags) {
         let filtered = cocoaFlags.intersection([.command, .control, .option, .shift])
         let carbonMods = Self.carbonModifiers(fromCocoa: filtered)
-        
         let updated = HotkeyShortcut(
             keyCode: UInt32(keyCode),
             carbonModifiers: carbonMods,
             cocoaModifiers: filtered
         )
-        
-        shortcut = updated
-        
+
+        switch target {
+        case .clipboard: shortcut = updated
+        case .colorPicker: colorPickerShortcut = updated
+        }
+
         let defaults = UserDefaults.standard
-        defaults.set(true, forKey: hasCustomStorageKey)
-        defaults.set(Int(updated.keyCode), forKey: keyCodeStorageKey)
-        defaults.set(Int(updated.carbonModifiers), forKey: modifiersStorageKey)
-        
+        defaults.set(true, forKey: target.hasCustomKey)
+        defaults.set(Int(updated.keyCode), forKey: target.keyCodeKey)
+        defaults.set(Int(updated.carbonModifiers), forKey: target.modifiersKey)
+
         registerHotkey()
     }
-    
-    func resetToDefault() {
-        shortcut = .default
-        
+
+    func resetToDefault(for target: HotkeyTarget = .clipboard) {
+        switch target {
+        case .clipboard: shortcut = target.defaultShortcut
+        case .colorPicker: colorPickerShortcut = target.defaultShortcut
+        }
+
         let defaults = UserDefaults.standard
-        defaults.set(false, forKey: hasCustomStorageKey)
-        defaults.removeObject(forKey: keyCodeStorageKey)
-        defaults.removeObject(forKey: modifiersStorageKey)
-        
+        defaults.set(false, forKey: target.hasCustomKey)
+        defaults.removeObject(forKey: target.keyCodeKey)
+        defaults.removeObject(forKey: target.modifiersKey)
+
         registerHotkey()
     }
-    
+
     private func installHandlerIfNeeded() {
         guard !eventHandlerInstalled else { return }
         eventHandlerInstalled = true
-        
+
         var eventType = EventTypeSpec()
         eventType.eventClass = OSType(kEventClassKeyboard)
         eventType.eventKind = OSType(kEventHotKeyPressed)
-        
-        InstallEventHandler(GetApplicationEventTarget(), { (_, _, _) -> OSStatus in
-            HotkeyAndPasteHelper.shared.onHotkeyPressed?()
+
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        InstallEventHandler(GetApplicationEventTarget(), { (_, event, userData) -> OSStatus in
+            guard let event, let userData else { return noErr }
+            var hotKeyID = EventHotKeyID()
+            let status = GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hotKeyID
+            )
+            guard status == noErr else { return noErr }
+
+            let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async {
+                if hotKeyID.id == HotkeyTarget.colorPicker.hotKeyID {
+                    if let handler = manager.onColorPickerHotkeyPressed {
+                        handler()
+                    } else {
+                        PopupPanelController.shared.togglePopup(tab: .colorPicker)
+                    }
+                } else {
+                    PopupPanelController.shared.togglePopup(tab: .clipboard)
+                }
+            }
             return noErr
-        }, 1, &eventType, nil, nil)
+        }, 1, &eventType, selfPtr, nil)
     }
-    
+
     private static func carbonModifiers(fromCocoa flags: NSEvent.ModifierFlags) -> UInt32 {
         var result: UInt32 = 0
         if flags.contains(.command) { result |= UInt32(cmdKey) }
@@ -187,7 +269,7 @@ final class HotkeyManager: ObservableObject {
         if flags.contains(.shift) { result |= UInt32(shiftKey) }
         return result
     }
-    
+
     private static func cocoaModifiers(fromCarbon carbon: UInt32) -> NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []
         if (carbon & UInt32(cmdKey)) != 0 { flags.insert(.command) }

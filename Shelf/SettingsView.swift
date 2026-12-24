@@ -48,7 +48,13 @@ struct SettingsView: View {
                 HStack {
                     Text(lang.localized("shortcut_label"))
                     Spacer()
-                    ShortcutRecorderView()
+                    ShortcutRecorderView(target: .clipboard)
+                }
+
+                HStack {
+                    Text(lang.localized("shortcut_label_picker"))
+                    Spacer()
+                    ShortcutRecorderView(target: .colorPicker)
                 }
                 
                 // Запускать при старте

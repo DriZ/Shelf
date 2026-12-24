@@ -17,6 +17,8 @@ struct PopupView: View {
     @State private var searchQuery: String = ""
     @State private var isKeyboardNavigating: Bool = false
     @State private var keyboardNavLockUntil: Date = .distantPast
+    @State private var selectedTab: ShelfTab = .clipboard
+    @StateObject private var colorPickerStore = ColorPickerStore()
     @FocusState private var isSearchFocused: Bool
 
     private var filteredItems: [ClipboardItem] {
@@ -39,6 +41,7 @@ struct PopupView: View {
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard selectedTab == .clipboard else { return event }
             guard !manager.items.isEmpty else { return event }
             
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -48,6 +51,7 @@ struct PopupView: View {
 
             let isFindKey = (event.keyCode == 3) || (key == "f")
             let isPinKey = (event.keyCode == 35) || (key == "p")
+            let isCopyKey = (event.keyCode == 8) || (key == "c")
 
             if hasCommand && !hasOtherModifier && isFindKey {
                 isSearchFocused = true
@@ -56,6 +60,11 @@ struct PopupView: View {
 
             if hasCommand && !hasOtherModifier && isPinKey {
                 togglePinCurrentSelection()
+                return nil
+            }
+            
+            if hasCommand && !hasOtherModifier && isCopyKey && !isSearchFocused {
+                copyCurrentSelection()
                 return nil
             }
             
@@ -155,98 +164,146 @@ struct PopupView: View {
         manager.togglePin(item: target)
     }
     
+    private func copyCurrentSelection() {
+        let items = filteredItems
+        guard !items.isEmpty else { return }
+
+        let target = hoveredItem ?? items.first!
+        manager.copyToPasteboardAndPromote(item: target)
+        hoveredItem = target
+        previewItem = target
+        isKeyboardNavigating = true
+    }
+    
+    private let railWidth: CGFloat = 40
+    private let panelWidth: CGFloat = 340
+    private let panelHeight: CGFloat = 420
+    private let panelSpacing: CGFloat = 8
+
+    private var totalPopupWidth: CGFloat {
+        railWidth + panelSpacing + panelWidth + panelSpacing + panelWidth
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            // Левая панель: основной список
-            VStack(spacing: 0) {
-                if manager.items.isEmpty {
-                    Text(lang.localized("empty_history"))
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
+        HStack(alignment: .top, spacing: panelSpacing) {
+            SidebarTabRail(selectedTab: $selectedTab)
+                .frame(width: railWidth, height: panelHeight)
+
+            if selectedTab == .clipboard {
+                // Левая панель: основной список
+                VStack(spacing: 0) {
+                    if manager.items.isEmpty {
+                        Text(lang.localized("empty_history"))
+                            .font(.system(size: 13))
                             .foregroundColor(.secondary)
-                            .font(.system(size: 12))
-                        TextField(lang.localized("filter") + " (⌘+F)", text: $searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12))
-                            .focused($isSearchFocused)
-                        if !searchQuery.isEmpty {
-                            Button {
-                                searchQuery = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.secondary)
-                                    .font(.system(size: 12))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(.secondary)
+                                .font(.system(size: 12))
+                            TextField(lang.localized("filter") + " (⌘+F)", text: $searchQuery)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12))
+                                .focused($isSearchFocused)
+                            if !searchQuery.isEmpty {
+                                Button {
+                                    searchQuery = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                        .font(.system(size: 12))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.06))
-                    .cornerRadius(6)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 8)
-                    .onChange(of: searchQuery) { _ in
-                        let next = filteredItems.first
-                        hoveredItem = next
-                        if let next {
-                            schedulePreviewUpdate(for: next)
-                        } else {
-                            previewItem = nil
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.06))
+                        .cornerRadius(6)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 8)
+                        .onChange(of: searchQuery) { _ in
+                            let next = filteredItems.first
+                            hoveredItem = next
+                            if let next {
+                                schedulePreviewUpdate(for: next)
+                            } else {
+                                previewItem = nil
+                            }
                         }
-                    }
-                    
-                    ClipboardListScrollView(
-                        items: filteredItems,
-                        hoveredItem: $hoveredItem,
-                        isKeyboardNavigating: $isKeyboardNavigating,
-                        keyboardNavLockUntil: $keyboardNavLockUntil,
-                        onHoverItem: { item in
-                            isKeyboardNavigating = false
-                            if hoveredItem?.id != item.id {
+
+                        ClipboardListScrollView(
+                            items: filteredItems,
+                            hoveredItem: $hoveredItem,
+                            isKeyboardNavigating: $isKeyboardNavigating,
+                            keyboardNavLockUntil: $keyboardNavLockUntil,
+                            onHoverItem: { item in
+                                isKeyboardNavigating = false
+                                if hoveredItem?.id != item.id {
+                                    hoveredItem = item
+                                    schedulePreviewUpdate(for: item)
+                                }
+                            },
+                            onSelectItem: { item in
+                                PopupPanelController.shared.selectAndPaste(item: item)
+                            },
+                            onCopyItem: { item in
+                                manager.copyToPasteboardAndPromote(item: item)
                                 hoveredItem = item
-                                schedulePreviewUpdate(for: item)
+                                previewItem = item
+                            },
+                            onPinItem: { item in
+                                manager.togglePin(item: item)
+                            },
+                            onDeleteItem: { item in
+                                manager.deleteItem(item: item)
                             }
-                        },
-                        onSelectItem: { item in
-                            PopupPanelController.shared.selectAndPaste(item: item)
-                        },
-                        onPinItem: { item in
-                            manager.togglePin(item: item)
-                        },
-                        onDeleteItem: { item in
-                            manager.deleteItem(item: item)
-                        }
-                    )
+                        )
+                    }
                 }
-            }
-            .frame(width: 340, height: 420)
-            .background(.ultraThickMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.15), lineWidth: 1)
-            )
-            
-            // Правая панель: предпросмотр при наведении
-            if let activePreview = previewItem ?? hoveredItem ?? manager.items.first {
-                PreviewCardView(item: activePreview)
-                    .id(activePreview.id)
-                    .frame(width: 340, height: 420)
+                .frame(width: panelWidth, height: panelHeight)
+                .background(.ultraThickMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                )
+
+                // Правая панель: предпросмотр при наведении
+                if let activePreview = previewItem ?? hoveredItem ?? manager.items.first {
+                    PreviewCardView(item: activePreview)
+                        .id(activePreview.id)
+                        .frame(width: panelWidth, height: panelHeight)
+                        .background(.regularMaterial)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .opacity(hoveredItem == nil ? 0 : 1)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                        )
+                }
+            } else {
+                ColorPickerPanelView(store: colorPickerStore)
+                    .frame(width: panelWidth, height: panelHeight)
+                    .background(.ultraThickMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                    )
+
+                ColorPickerContrastPreviewView(store: colorPickerStore)
+                    .frame(width: panelWidth, height: panelHeight)
                     .background(.regularMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .opacity(hoveredItem == nil ? 0 : 1)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(Color.primary.opacity(0.15), lineWidth: 1)
                     )
             }
         }
-        .frame(width: 688, height: 420, alignment: .leading)
+        .frame(width: totalPopupWidth, height: panelHeight, alignment: .leading)
         .onAppear {
             hoveredItem = manager.items.first
             previewItem = manager.items.first
@@ -260,6 +317,13 @@ struct PopupView: View {
                 hoveredItem = nil
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .popupDidOpen)) { notification in
+            if let tab = notification.userInfo?["tab"] as? ShelfTab {
+                selectedTab = tab
+            } else {
+                selectedTab = .clipboard
+            }
+        }
     }
 }
 
@@ -268,6 +332,7 @@ struct ClipboardRowView: View {
     let index: Int
     let isHovered: Bool
     let onSelect: () -> Void
+    let onCopy: () -> Void
     let onPin: () -> Void
     let onDelete: () -> Void
     
@@ -310,6 +375,14 @@ struct ClipboardRowView: View {
             }
             
             if isHovered {
+                Button(action: onCopy) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(LanguageManager.shared.localized("copy") + " (⌘+C)")
+                
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(.system(size: 10))
@@ -347,6 +420,7 @@ private struct ClipboardListScrollView: View {
     @Binding var keyboardNavLockUntil: Date
     let onHoverItem: (ClipboardItem) -> Void
     let onSelectItem: (ClipboardItem) -> Void
+    let onCopyItem: (ClipboardItem) -> Void
     let onPinItem: (ClipboardItem) -> Void
     let onDeleteItem: (ClipboardItem) -> Void
 
@@ -394,6 +468,7 @@ private struct ClipboardListScrollView: View {
             index: index,
             isHovered: hoveredItem?.id == item.id,
             onSelect: { onSelectItem(item) },
+            onCopy: { onCopyItem(item) },
             onPin: { onPinItem(item) },
             onDelete: { onDeleteItem(item) }
         )
