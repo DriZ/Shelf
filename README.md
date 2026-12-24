@@ -2,19 +2,35 @@
 
 A lightweight, native clipboard manager for macOS built with Swift and SwiftUI. Shelf runs quietly in your menu bar, keeps track of copied text, images, and files, and lets you paste items back into any active app via a quick floating pop-up.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/clipboard.png" alt="Clipboard History Pop-up" width="49%" />
+  <img src="docs/screenshots/color-picker.png" alt="Built-in Color Picker" width="49%" />
+</p>
+
+<details>
+  <summary>More screenshots (Settings)</summary>
+  <br />
+  <p align="center">
+    <img src="docs/screenshots/settings.png" alt="Settings Window" width="75%" />
+  </p>
+</details>
+
 ## Features
 
-- **Clipboard History:** Automatically saves copied text, images, and file URLs with configurable history size.
-- **Instant Floating Pop-up:** Open your clipboard history anywhere using a global shortcut (default: `⌃⌘V`) or from the menu bar icon.
+- **Clipboard History:** Automatically saves copied text, images, and file URLs with configurable history size and copy-promote ordering.
+- **Built-in Color Picker:** Dedicated tab (`ColorPickerTabView`) with multi-format support, hue slider, and shade grid for quick color sampling and copying.
+- **Instant Floating Pop-up:** Open your clipboard history or color picker anywhere using global hotkeys (default: `⌃⌘V`/`⌃⌘C`) or from the menu bar icon.
+- **Dual Hotkeys:** Configure independent global shortcuts for Clipboard and Color Picker in Settings, with tab-aware switching.
 - **Live Filter & Search:** Filter clipboard items on the fly and focus the search bar with `⌘F` or `/`.
 - **Keyboard-First Navigation:** Move through items with `↑` / `↓`, paste with `Enter`, close the pop-up with `Esc`, delete items with `Backspace`, pin with `⌘P` / `P`, or paste directly by number (`⌘1`–`⌘0`).
 - **Hover Preview & Syntax Highlighting:** Preview full text, image thumbnails, or file details on hover, with cached asynchronous syntax highlighting (Swift, Markdown, JSON, Shell, SQL) and a toggle in Settings.
 - **Shortcut Hints:** Hover tooltips on pop-up actions showing keyboard shortcuts (`↩`, `⌘+P`, `⌫`).
 - **Pinned Items:** Pin frequently used snippets or images so they stay at the top and survive history cleanup.
-- **Custom Global Hotkey:** Record your own keyboard shortcut in Settings or reset back to default anytime.
 - **Content Filters:** Choose which content types (text, images, files) are saved to history.
 - **Multi-language Support:** Built-in localization for English, Russian, and Ukrainian (follows system language or can be switched manually).
-- **Auto-Updates:** Built-in GitHub Releases update checker with optional automatic checks.
+- **Granular Update Controls:** Separate toggles for update checks and silent auto-updates, manual checks with an explicit install action, and a one-time launch alert when auto-update is off.
 - **Universal Binary:** Native support for both Apple Silicon (`arm64`) and Intel (`x86_64`) Macs.
 
 ## Requirements
