@@ -8,6 +8,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import Combine
 
 @main
 struct ClipboardApp: App {
@@ -23,6 +24,8 @@ struct ClipboardApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    private var updateAlertCancellable: Any?
+    private var isShowingUpdateAlert = false
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Инициализация мониторинга буфера
@@ -43,8 +46,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         handleFirstLaunchPrompt()
         
         // Тихая проверка обновлений с GitHub при старте
-        if UpdateManager.shared.autoUpdateEnabled {
-            UpdateManager.shared.checkForUpdates(silent: true)
+        UpdateManager.shared.checkOnLaunchIfNeeded()
+        
+        updateAlertCancellable = UpdateManager.shared.$launchAlertUpdate
+            .receive(on: DispatchQueue.main)
+            .compactMap { $0 }
+            .sink { [weak self] update in
+                self?.presentLaunchUpdateAlert(update)
+            }
+    }
+    
+    private func presentLaunchUpdateAlert(_ update: AvailableUpdate) {
+        guard !isShowingUpdateAlert else { return }
+        isShowingUpdateAlert = true
+        defer {
+            isShowingUpdateAlert = false
+            UpdateManager.shared.dismissLaunchAlert()
+        }
+
+        let lang = LanguageManager.shared
+        let alert = NSAlert()
+        alert.messageText = String(format: lang.localized("update_available"), update.version)
+        alert.informativeText = lang.localized("update_alert_message")
+        alert.addButton(withTitle: lang.localized("update_now"))
+        alert.addButton(withTitle: lang.localized("later"))
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            UpdateManager.shared.installAvailableUpdate()
         }
     }
     

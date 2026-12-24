@@ -10,14 +10,28 @@ import SwiftUI
 import AppKit
 import Combine
 
+struct AvailableUpdate: Equatable {
+    let version: String
+    let downloadURL: URL?
+    let releasePageURL: URL?
+}
+
 final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
     
     private let repoOwner = "DriZ"
     private let repoName = "Shelf"
     
+    @AppStorage("checkForUpdatesEnabled") var checkForUpdatesEnabled: Bool = true
     @AppStorage("autoUpdateEnabled") var autoUpdateEnabled: Bool = true
+    
     @Published var statusMessage: String = ""
+    @Published var availableUpdate: AvailableUpdate?
+    @Published var launchAlertUpdate: AvailableUpdate?
+    
+    private var didShowLaunchAlert = false
+    private var updateAlertCancellable: Any?
+    private var isShowingUpdateAlert = false
     
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -25,7 +39,12 @@ final class UpdateManager: ObservableObject {
     
     private init() {}
     
-    func checkForUpdates(silent: Bool = true) {
+    func checkOnLaunchIfNeeded() {
+        guard checkForUpdatesEnabled else { return }
+        checkForUpdates(silent: true, allowLaunchAlert: true)
+    }
+    
+    func checkForUpdates(silent: Bool = true, allowLaunchAlert: Bool = false) {
         let lang = LanguageManager.shared
         guard let url = URL(string: "https://api.github.com/repos/\(repoOwner)/\(repoName)/releases/latest") else { return }
         
@@ -39,25 +58,52 @@ final class UpdateManager: ObservableObject {
                   let tagName = json["tag_name"] as? String else { return }
             
             let latestVersion = tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            let zipAsset = (json["assets"] as? [[String: Any]])?
+                .first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true })
+            let downloadUrl = (zipAsset?["browser_download_url"] as? String).flatMap(URL.init(string:))
+            let releasePageUrl = (json["html_url"] as? String).flatMap(URL.init(string:))
             
             DispatchQueue.main.async {
                 if self.isNewerVersion(latest: latestVersion, current: self.currentVersion) {
+                    let update = AvailableUpdate(
+                        version: latestVersion,
+                        downloadURL: downloadUrl,
+                        releasePageURL: releasePageUrl
+                    )
+                    self.availableUpdate = update
                     self.statusMessage = String(format: lang.localized("update_available"), latestVersion)
                     
-                    // Ищем .zip файл в ассетах релиза для тихого обновления
-                    if let assets = json["assets"] as? [[String: Any]],
-                       let zipAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true }),
-                       let downloadUrlStr = zipAsset["browser_download_url"] as? String,
-                       let downloadUrl = URL(string: downloadUrlStr) {
-                        self.downloadAndInstallUpdate(from: downloadUrl)
-                    } else if let htmlUrlStr = json["html_url"] as? String, let htmlUrl = URL(string: htmlUrlStr) {
-                        NSWorkspace.shared.open(htmlUrl)
+                    if self.autoUpdateEnabled {
+                        self.installUpdate(update)
+                    } else if allowLaunchAlert && !self.didShowLaunchAlert {
+                        self.didShowLaunchAlert = true
+                        self.launchAlertUpdate = update
                     }
-                } else if !silent {
-                    self.statusMessage = String(format: lang.localized("up_to_date"), self.currentVersion)
+                } else {
+                    self.availableUpdate = nil
+                    if !silent {
+                        self.statusMessage = String(format: lang.localized("up_to_date"), self.currentVersion)
+                    }
                 }
             }
         }.resume()
+    }
+    
+    func installAvailableUpdate() {
+        guard let update = availableUpdate else { return }
+        installUpdate(update)
+    }
+    
+    func dismissLaunchAlert() {
+        launchAlertUpdate = nil
+    }
+    
+    private func installUpdate(_ update: AvailableUpdate) {
+        if let downloadUrl = update.downloadURL {
+            downloadAndInstallUpdate(from: downloadUrl)
+        } else if let htmlUrl = update.releasePageURL {
+            NSWorkspace.shared.open(htmlUrl)
+        }
     }
     
     private func isNewerVersion(latest: String, current: String) -> Bool {

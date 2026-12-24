@@ -101,23 +101,42 @@ struct SettingsView: View {
                     Spacer()
                     Link("GitHub", destination: URL(string: "https://github.com/DriZ/Shelf")!)
                 }
+                
+                Toggle(lang.localized("check_for_updates_toggle"), isOn: $updater.checkForUpdatesEnabled)
+                    .onChange(of: updater.checkForUpdatesEnabled) { enabled in
+                        if !enabled {
+                            updater.autoUpdateEnabled = false
+                            updater.availableUpdate = nil
+                        }
+                    }
 
                 Toggle(lang.localized("auto_update"), isOn: $updater.autoUpdateEnabled)
+                    .disabled(!updater.checkForUpdatesEnabled)
 
                 HStack {
                     Button(lang.localized("check_updates")) {
-                        updater.checkForUpdates(silent: false)
+                        updater.checkForUpdates(silent: false, allowLaunchAlert: false)
                     }
+                    .disabled(!updater.checkForUpdatesEnabled)
+
+                    if updater.checkForUpdatesEnabled, let update = updater.availableUpdate {
+                        Button(String(format: lang.localized("install_version"), update.version)) {
+                            updater.installAvailableUpdate()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
                     if !updater.statusMessage.isEmpty {
                         Text(updater.statusMessage)
                             .font(.caption)
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 390)
+        .frame(width: 440, height: 450)
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
